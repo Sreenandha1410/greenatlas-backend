@@ -18,17 +18,19 @@ const create = async ({ area, area_code, image_url, description, navigation_note
   });
 };
 
-const updateInfo = async (areaName, { image_url, description, navigation_notes }) => {
+const updateInfo = async (areaName, data = {}) => {
+  const updates = {};
+  for (const key of ['image_url', 'description', 'navigation_notes']) {
+    if (data[key] !== undefined) {
+      updates[key] = data[key] || null;
+    }
+  }
+  if (!Object.keys(updates).length) return Area.findOne({ area: areaName });
+
   return Area.findOneAndUpdate(
     { area: areaName },
-    {
-      $set: {
-        image_url: image_url || null,
-        description: description || null,
-        navigation_notes: navigation_notes || null,
-      },
-    },
-    { new: true }
+    { $set: updates },
+    { returnDocument: 'after', runValidators: true }
   );
 };
 
