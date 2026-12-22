@@ -5,6 +5,8 @@ const rateLimit = require('express-rate-limit');
 const { userRepo } = require('../repositories');
 const authMiddleware = require('../middleware/auth');
 
+const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5,
