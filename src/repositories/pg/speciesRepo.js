@@ -1,7 +1,20 @@
 const { getPool } = require('../../config/db');
 
 const getAll = async () => {
-  const { rows } = await getPool().query('SELECT * FROM species ORDER BY common_name');
+  const { rows } = await getPool().query(`
+    SELECT
+      species_id,
+      common_name,
+      genus,
+      species,
+      family,
+      flora_type,
+      native_exotic,
+      image_url
+    FROM species
+    ORDER BY common_name
+  `);
+
   return rows;
 };
 
