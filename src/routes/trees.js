@@ -11,6 +11,28 @@ const {
 const authMiddleware         = require('../middleware/auth');
 const { cloudinary, upload } = require('../config/cloudinary');
 
+const rateLimit = require('express-rate-limit');
+
+const exportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many export requests. Please try again later.' },
+});
+
+const sanitizeCsvRow = (row) => {
+  const out = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(v)) {
+      out[k] = `'${v}`;
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+};
+
 // GET /api/trees
 router.get('/', async (req, res) => {
   try {
@@ -43,12 +65,12 @@ router.get('/stats/detailed', async (req, res) => {
 });
 
 // GET /api/trees/export/csv
-router.get('/export/csv', authMiddleware, async (req, res) => {
+router.get('/export/csv', authMiddleware, exportLimiter, async (req, res) => {
   try {
-    const trees  = await treeRepo.getAll(req.query);
+    const trees = await treeRepo.getAll(req.query);
     const fields = ['tree_id','common_name','botanical_name','family','area','latitude','longitude','age','conservation_status'];
     const parser = new Parser({ fields });
-    const csv    = parser.parse(trees);
+    const csv = parser.parse(trees.map(sanitizeCsvRow));
     res.header('Content-Type', 'text/csv');
     res.attachment('campus_trees.csv');
     res.send(csv);
@@ -89,7 +111,7 @@ router.get('/export/pdf', authMiddleware, async (req, res) => {
 });
 
 // GET /api/trees/export/table/:table — Export any database table as CSV or JSON (Admin only)
-router.get('/export/table/:table', authMiddleware, async (req, res) => {
+router.get('/export/table/:table', authMiddleware, exportLimiter, async (req, res) => {
   try {
     const tableName = (req.params.table || '').toLowerCase().trim();
     const format = (req.query.format || 'csv').toLowerCase().trim();
@@ -158,11 +180,10 @@ router.get('/export/table/:table', authMiddleware, async (req, res) => {
 
     const fields = Object.keys(rows[0]);
     const parser = new Parser({ fields, defaultValue: '' });
-    const csv = parser.parse(rows);
-
+    // Inside GET /api/trees/export/table/:table (add exportLimiter to route args)
+    const csv = parser.parse(rows.map(sanitizeCsvRow));
     return res.send(csv);
   } catch (err) {
-    console.error('Table export error:', err);
     return res.status(500).json({ error: 'Failed to export table data' });
   }
 });
@@ -223,9 +244,14 @@ router.get('/:id/nearby', async (req, res) => {
 // GET /api/trees/:id/qr
 router.get('/:id/qr', async (req, res) => {
   try {
+    const treeId = String(req.params.id || '').trim();
+    if (!treeId || treeId.length > 100) {
+      return res.status(400).json({ error: 'Invalid tree ID' });
+    }
     const base = (process.env.FRONTEND_URL || '').replace(/\/+$/, '');
-    const url = `${base}/trees/${req.params.id}`;
-    const qr  = await QRCode.toDataURL(url, { width: 300, margin: 2 });
+    const url = `${base}/trees/${encodeURIComponent(treeId)}`;
+    const qr = await QRCode.toDataURL(url, { width: 300, margin: 2 });
+    res.setHeader('Cache-Control', 'public, max-age=86400');
     res.json({ qr, url });
   } catch (err) {
     console.error(err);
@@ -299,7 +325,6 @@ router.delete('/:id/images/:imgId', authMiddleware, async (req, res) => {
     await pool.query(query, [req.params.imgId, req.params.id]);
     res.json({ success: true });
   } catch (err) {
-    console.error(err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
