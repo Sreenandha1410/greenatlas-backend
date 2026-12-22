@@ -3,6 +3,16 @@ const router = express.Router();
 const { boardRepo } = require('../repositories');
 const authMiddleware = require('../middleware/auth');
 
+const rateLimit = require('express-rate-limit');
+
+const boardBulkExportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please try again later.' },
+});
+
 // GET /api/boards
 router.get('/', async (req, res) => {
   try {
@@ -38,7 +48,7 @@ router.get('/missing', authMiddleware, async (req, res) => {
 });
 
 // POST /api/boards/bulk
-router.post('/bulk', authMiddleware, async (req, res) => {
+router.post('/bulk', authMiddleware, boardBulkExportLimiter, async (req, res) => {
   try {
     const { treeIds } = req.body;
     if (!Array.isArray(treeIds) || !treeIds.length) {
@@ -54,7 +64,7 @@ router.post('/bulk', authMiddleware, async (req, res) => {
 });
 
 // GET /api/boards/export/csv
-router.get('/export/csv', authMiddleware, async (req, res) => {
+router.get('/export/csv', authMiddleware, boardBulkExportLimiter, async (req, res) => {
   try {
     const boards = await boardRepo.getAll({});
     const headers = [
@@ -100,6 +110,13 @@ router.get('/:id', async (req, res) => {
 // POST /api/boards
 router.post('/', authMiddleware, async (req, res) => {
   try {
+    const { primary_tree_id, board_type = 'individual' } = req.body || {};
+    if (typeof primary_tree_id !== 'string' || !primary_tree_id.trim()) {
+      return res.status(400).json({ error: 'primary_tree_id is required' });
+    }
+    if (!['individual', 'group'].includes(board_type)) {
+      return res.status(400).json({ error: 'Invalid board_type' });
+    }
     const board = await boardRepo.create(req.body);
     res.status(201).json(board);
   } catch (err) {
