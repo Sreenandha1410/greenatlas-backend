@@ -2,8 +2,9 @@ const mongoose = require('mongoose');
 const { Tree, TreeLocationHistory } = require('../../models');
 
 const getRecent = async (limit = 20) => {
+  const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
   const [history, trees] = await Promise.all([
-    TreeLocationHistory.find().sort({ created_at: -1, _id: -1 }).limit(limit).lean(),
+    TreeLocationHistory.find().sort({ created_at: -1, _id: -1 }).limit(safeLimit).lean(),
     Tree.find({}, 'tree_id common_name botanical_name area').lean(),
   ]);
   const treeMap = new Map(trees.map((t) => [t.tree_id, t]));
@@ -47,10 +48,13 @@ const getExportRows = async () => {
 };
 
 const getByTreeId = async (treeId, limit = 50, offset = 0) => {
-  return TreeLocationHistory.find({ tree_id: treeId })
+  if (typeof treeId !== 'string' || !treeId.trim()) return [];
+  const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+  const safeOffset = Math.max(parseInt(offset, 10) || 0, 0);
+  return TreeLocationHistory.find({ tree_id: treeId.trim() })
     .sort({ created_at: -1, _id: -1 })
-    .skip(offset)
-    .limit(limit);
+    .skip(safeOffset)
+    .limit(safeLimit);
 };
 
 const updateTreeLocationAtomic = async (treeId, latitude, longitude, changedBy, reason) => {
@@ -87,7 +91,7 @@ const updateTreeLocationAtomic = async (treeId, latitude, longitude, changedBy, 
       const updated = await Tree.findOneAndUpdate(
         { tree_id: treeId },
         { $set: { latitude, longitude } },
-        { new: true, session }
+        { returnDocument: 'after', runValidators: true, session }
       );
 
       const [logged] = await TreeLocationHistory.create(
@@ -166,7 +170,7 @@ const undoTreeLocationAtomic = async (treeId, changedBy) => {
       const updated = await Tree.findOneAndUpdate(
         { tree_id: treeId },
         { $set: { latitude: lat, longitude: lng } },
-        { new: true, session }
+        { returnDocument: 'after', runValidators: true, session }
       );
 
       const [undo] = await TreeLocationHistory.create(
