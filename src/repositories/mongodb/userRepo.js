@@ -2,7 +2,8 @@ const mongoose = require('mongoose');
 const { User } = require('../../models');
 
 const findByUsername = async (username) => {
-  return User.findOne({ username });
+  if (typeof username !== 'string' || !username.trim()) return null;
+  return User.findOne({ username: username.trim() });
 };
 
 const findById = async (id) => {
@@ -12,7 +13,11 @@ const findById = async (id) => {
 
 const updatePassword = async (id, passwordHash) => {
   if (!mongoose.Types.ObjectId.isValid(id)) return;
-  await User.findByIdAndUpdate(id, { $set: { password_hash: passwordHash } });
+  await User.findByIdAndUpdate(
+    id,
+    { $set: { password_hash: passwordHash } },
+    { runValidators: true }
+  );
 };
 
 module.exports = { findByUsername, findById, updatePassword };
