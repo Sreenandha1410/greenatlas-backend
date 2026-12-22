@@ -1,29 +1,29 @@
 const router = require('express').Router();
+const rateLimit = require('express-rate-limit');
 
 const authMiddleware = require('../middleware/auth');
 const { cloudinary, upload } = require('../config/cloudinary');
 const { getPool } = require('../config/db');
 const { complaintRepo } = require('../repositories');
 
-// Simple in-memory rate limiter: max 5 requests per 10 minutes per IP
-const complaintSubmissions = new Map();
-const rateLimitComplaints = (req, res, next) => {
-  const ip = req.ip || req.connection.remoteAddress;
-  const now = Date.now();
-  const windowMs = 10 * 60 * 1000; // 10 minutes
-  const max = 5;
+const complaintLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many reports submitted. Please wait a few minutes.' },
+});
 
-  const records = (complaintSubmissions.get(ip) || []).filter(t => now - t < windowMs);
-  if (records.length >= max) {
-    return res.status(429).json({ error: 'Too many reports submitted. Please wait a few minutes.' });
-  }
-  records.push(now);
-  complaintSubmissions.set(ip, records);
-  next();
-};
+const uploadLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many uploads. Please wait a few minutes.' },
+});
 
 // POST /api/complaints/upload
-router.post('/upload', upload.single('image'), async (req, res) => {
+router.post('/upload', uploadLimiter, upload.single('image'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No image provided' });
@@ -47,7 +47,7 @@ router.post('/upload', upload.single('image'), async (req, res) => {
 });
 
 // POST /api/complaints
-router.post('/', rateLimitComplaints, async (req, res) => {
+router.post('/', complaintLimiter, async (req, res) => {
   try {
     const {
       student_name,
@@ -57,24 +57,31 @@ router.post('/', rateLimitComplaints, async (req, res) => {
       tree_area,
       issue_type,
       description,
-      image_url
-    } = req.body;
+      image_url,
+    } = req.body || {};
 
-    if (!student_name || !department || !tree_id || !issue_type) {
+    if (
+      typeof student_name !== 'string' || !student_name.trim() ||
+      typeof department !== 'string' || !department.trim() ||
+      typeof tree_id !== 'string' || !tree_id.trim() ||
+      typeof issue_type !== 'string' || !issue_type.trim()
+    ) {
       return res.status(400).json({ error: 'Please fill all required fields' });
     }
 
+    const clean = {
+      student_name: student_name.trim().slice(0, 150),
+      department: department.trim().slice(0, 150),
+      tree_id: tree_id.trim().slice(0, 100),
+      tree_name: typeof tree_name === 'string' ? tree_name.trim().slice(0, 150) || null : null,
+      tree_area: typeof tree_area === 'string' ? tree_area.trim().slice(0, 150) || null : null,
+      issue_type: issue_type.trim().slice(0, 100),
+      description: typeof description === 'string' ? description.trim().slice(0, 1000) || null : null,
+      image_url: typeof image_url === 'string' ? image_url.trim().slice(0, 500) || null : null,
+    };
+
     if (process.env.DB_TYPE === 'mongodb') {
-      const created = await complaintRepo.create({
-        student_name,
-        department,
-        tree_id,
-        tree_name,
-        tree_area,
-        issue_type,
-        description,
-        image_url
-      });
+      const created = await complaintRepo.create(clean);
       return res.status(201).json(created);
     }
 
@@ -86,7 +93,7 @@ router.post('/', rateLimitComplaints, async (req, res) => {
         `INSERT INTO complaints
         (student_name, department, tree_id, tree_name, tree_area, issue_type, description, image_url, status)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Pending') RETURNING *`,
-        [student_name, department, tree_id, tree_name || null, tree_area || null, issue_type, description || null, image_url || null]
+        [clean.student_name, clean.department, clean.tree_id, clean.tree_name, clean.tree_area, clean.issue_type, clean.description, clean.image_url]
       );
       return res.status(201).json(rows[0]);
     } else {
@@ -94,7 +101,7 @@ router.post('/', rateLimitComplaints, async (req, res) => {
         `INSERT INTO complaints
         (student_name, department, tree_id, tree_name, tree_area, issue_type, description, image_url, status)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending')`,
-        [student_name, department, tree_id, tree_name || null, tree_area || null, issue_type, description || null, image_url || null]
+        [clean.student_name, clean.department, clean.tree_id, clean.tree_name, clean.tree_area, clean.issue_type, clean.description, clean.image_url]
       );
       const [rows] = await pool.query('SELECT * FROM complaints WHERE id = ? LIMIT 1', [insertRes.insertId]);
       return res.status(201).json(rows[0]);
@@ -126,15 +133,17 @@ router.get('/', authMiddleware, async (req, res) => {
 // PUT /api/complaints/:id/status
 router.put('/:id/status', authMiddleware, async (req, res) => {
   try {
-    const { status, admin_notes } = req.body;
+    const { status, admin_notes } = req.body || {};
     const allowedStatuses = ['Pending', 'In Progress', 'Resolved'];
 
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({ error: 'Invalid status' });
     }
 
+    const cleanNotes = typeof admin_notes === 'string' ? admin_notes.trim().slice(0, 1000) || null : null;
+
     if (process.env.DB_TYPE === 'mongodb') {
-      const updated = await complaintRepo.updateStatus(req.params.id, { status, admin_notes });
+      const updated = await complaintRepo.updateStatus(req.params.id, { status, admin_notes: cleanNotes });
       if (!updated) return res.status(404).json({ error: 'Complaint not found' });
       return res.json(updated);
     }
@@ -146,7 +155,7 @@ router.put('/:id/status', authMiddleware, async (req, res) => {
       const { rows } = await pool.query(
         `UPDATE complaints SET status = $1, admin_notes = $2, updated_at = CURRENT_TIMESTAMP
          WHERE id = $3 RETURNING *`,
-        [status, admin_notes || null, req.params.id]
+        [status, cleanNotes, req.params.id]
       );
       if (rows.length === 0) return res.status(404).json({ error: 'Complaint not found' });
       return res.json(rows[0]);
@@ -154,7 +163,7 @@ router.put('/:id/status', authMiddleware, async (req, res) => {
       await pool.query(
         `UPDATE complaints SET status = ?, admin_notes = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
-        [status, admin_notes || null, req.params.id]
+        [status, cleanNotes, req.params.id]
       );
       const [rows] = await pool.query('SELECT * FROM complaints WHERE id = ? LIMIT 1', [req.params.id]);
       if (rows.length === 0) return res.status(404).json({ error: 'Complaint not found' });
