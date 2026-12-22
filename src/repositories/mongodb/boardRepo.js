@@ -12,11 +12,21 @@ const buildSpeciesMap = (speciesList) => {
   return map;
 };
 
+const findSpeciesByBotanical = async (botanicalName) => {
+  if (typeof botanicalName !== 'string' || !botanicalName.trim()) return null;
+  const parts = botanicalName.trim().split(/\s+/);
+  if (parts.length < 2) return null;
+  const [genus, ...rest] = parts;
+  return Species.findOne({ genus, species: rest.join(' ') }, 'flora_type').lean();
+};
+
 async function getAll({ status, type, area, search, flora_type } = {}) {
   const filter = {};
-  if (status) filter.status = status;
-  if (type) filter.board_type = type;
-  if (area) filter.area = new RegExp(escapeRegex(area), 'i');
+  if (typeof status === 'string' && status.trim()) filter.status = status.trim();
+  if (typeof type === 'string' && type.trim()) filter.board_type = type.trim();
+  if (typeof area === 'string' && area.trim()) {
+    filter.area = new RegExp(escapeRegex(area.trim()), 'i');
+  }
 
   const [boards, trees, speciesList] = await Promise.all([
     TreeBoard.find(filter).sort({ created_at: -1 }).lean(),
@@ -40,12 +50,12 @@ async function getAll({ status, type, area, search, flora_type } = {}) {
     };
   });
 
-  if (flora_type) {
-    results = results.filter((r) => r.flora_type === flora_type);
+  if (typeof flora_type === 'string' && flora_type.trim()) {
+    results = results.filter((r) => r.flora_type === flora_type.trim());
   }
 
-  if (search) {
-    const rx = new RegExp(escapeRegex(search), 'i');
+  if (typeof search === 'string' && search.trim()) {
+    const rx = new RegExp(escapeRegex(search.trim()), 'i');
     results = results.filter(
       (r) =>
         rx.test(r.board_id || '') ||
@@ -64,10 +74,7 @@ async function getById(id) {
   if (!b) return null;
 
   const t = (await Tree.findOne({ tree_id: b.primary_tree_id }).lean()) || {};
-  const speciesList = t.botanical_name
-    ? await Species.find({}, 'genus species flora_type').lean()
-    : [];
-  const s = buildSpeciesMap(speciesList).get(t.botanical_name) || {};
+  const s = (await findSpeciesByBotanical(t.botanical_name)) || {};
 
   return {
     ...b,
@@ -143,9 +150,10 @@ async function bulkCreate(treeIds) {
     return { created: 0, skipped: 0 };
   }
 
-  const trees = await Tree.find({ tree_id: { $in: treeIds } }).lean();
+  const cleanIds = treeIds.map((id) => String(id).trim()).filter(Boolean);
+  const trees = await Tree.find({ tree_id: { $in: cleanIds } }).lean();
   if (!trees.length) {
-    return { created: 0, skipped: treeIds.length };
+    return { created: 0, skipped: cleanIds.length };
   }
 
   const ops = trees.map((t) => ({
@@ -168,10 +176,10 @@ async function bulkCreate(treeIds) {
 
   const res = await TreeBoard.bulkWrite(ops, { ordered: false });
   const createdCount = res.upsertedCount || 0;
-  return { created: createdCount, skipped: treeIds.length - createdCount };
+  return { created: createdCount, skipped: cleanIds.length - createdCount };
 }
 
-async function create(data) {
+async function create(data = {}) {
   const {
     primary_tree_id,
     board_type = 'individual',
@@ -207,7 +215,7 @@ async function create(data) {
   return doc.toJSON();
 }
 
-async function update(id, data) {
+async function update(id, data = {}) {
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
   const allowed = [
     'status', 'group_tree_ids', 'group_count', 'location_description',
@@ -225,17 +233,25 @@ async function update(id, data) {
 
   if (!Object.keys(updates).length) return getById(id);
 
-  const doc = await TreeBoard.findByIdAndUpdate(id, { $set: updates }, { new: true });
+  const doc = await TreeBoard.findByIdAndUpdate(
+    id,
+    { $set: updates },
+    { returnDocument: 'after', runValidators: true }
+  );
   return doc ? doc.toJSON() : null;
 }
 
 async function updateStatus(id, status) {
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
-  const doc = await TreeBoard.findByIdAndUpdate(id, { $set: { status } }, { new: true });
+  const doc = await TreeBoard.findByIdAndUpdate(
+    id,
+    { $set: { status } },
+    { returnDocument: 'after', runValidators: true }
+  );
   return doc ? doc.toJSON() : null;
 }
 
-async function updateDates(id, { installed_date, last_checked }) {
+async function updateDates(id, { installed_date, last_checked } = {}) {
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
   const updates = {};
   if (installed_date !== undefined) updates.installed_date = installed_date || null;
@@ -243,7 +259,11 @@ async function updateDates(id, { installed_date, last_checked }) {
 
   if (!Object.keys(updates).length) return getById(id);
 
-  const doc = await TreeBoard.findByIdAndUpdate(id, { $set: updates }, { new: true });
+  const doc = await TreeBoard.findByIdAndUpdate(
+    id,
+    { $set: updates },
+    { returnDocument: 'after', runValidators: true }
+  );
   return doc ? doc.toJSON() : null;
 }
 
