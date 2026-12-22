@@ -63,11 +63,15 @@ router.get('/export/csv', authMiddleware, async (req, res) => {
       'location_description', 'installed_date', 'last_checked',
       'installed_by', 'notes', 'created_at'
     ];
-    const escape = v => {
+    const escape = (v) => {
       if (v === null || v === undefined) return '';
-      const s = Array.isArray(v) ? v.join('; ') : String(v);
+      let s = Array.isArray(v) ? v.join('; ') : String(v);
+      if (/^[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
       return s.includes(',') || s.includes('"') || s.includes('\n')
-        ? `"${s.replace(/"/g, '""')}"` : s;
+        ? `"${s.replace(/"/g, '""')}"`
+        : s;
     };
     const csv = [headers.join(',')]
       .concat(boards.map(b => headers.map(h => escape(b[h])).join(',')))
