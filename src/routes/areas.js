@@ -35,12 +35,15 @@ router.get('/:area/info', async (req, res) => {
 // POST /api/areas — create a new area (admins only)
 router.post('/', authMiddleware, async (req, res) => {
   try {
-    const { area, area_code, image_url, description, navigation_notes } = req.body;
-    if (!area || !area_code) {
+    const { area, area_code, image_url, description, navigation_notes } = req.body || {};
+    if (
+      typeof area !== 'string' || !area.trim() ||
+      typeof area_code !== 'string' || !area_code.trim()
+    ) {
       return res.status(400).json({ error: 'Area name and area code are required' });
     }
 
-    const existing = await areaRepo.getByArea(area);
+    const existing = await areaRepo.getByArea(area.trim());
     if (existing) {
       return res.status(409).json({ error: 'An area with this name already exists' });
     }
@@ -50,11 +53,14 @@ router.post('/', authMiddleware, async (req, res) => {
       area_code: area_code.trim().toUpperCase(),
       image_url,
       description,
-      navigation_notes
+      navigation_notes,
     });
 
     res.status(201).json(created);
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({ error: 'An area with this name already exists' });
+    }
     console.error('Failed to create area:', err);
     res.status(500).json({ error: 'Failed to create area' });
   }
