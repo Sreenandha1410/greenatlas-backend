@@ -5,6 +5,20 @@ const rateLimit = require('express-rate-limit');
 const { userRepo } = require('../repositories');
 const authMiddleware = require('../middleware/auth');
 
+// In src/routes/auth.js
+const { username, password } = req.body;
+if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+  return res.status(400).json({ error: 'Username and password required' });
+}
+
+// In src/repositories/mongodb/treeRepo.js
+if (typeof area === 'string' && area.trim()) filter.area = area.trim();
+if (typeof family === 'string' && family.trim()) filter.family = family.trim();
+
+// In src/repositories/mongodb/boardRepo.js
+if (typeof status === 'string' && status.trim()) filter.status = status.trim();
+if (typeof type === 'string' && type.trim()) filter.board_type = type.trim();
+
 // Strict rate limit on login attempts
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
