@@ -6,6 +6,8 @@ let dbModule;
 
 if (dbType === 'mysql') {
   dbModule = require('./db-mysql');
+} else if (dbType === 'mongodb') {
+  dbModule = require('./db-mongo');
 } else {
   const { Pool } = require('pg');
   let pgPool = null;
@@ -13,8 +15,8 @@ if (dbType === 'mysql') {
   const connectDB = async () => {
     pgPool = new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: process.env.NODE_ENV === 'production' 
-        ? { rejectUnauthorized: true } 
+      ssl: process.env.NODE_ENV === 'production'
+        ? { rejectUnauthorized: true }
         : { rejectUnauthorized: false }
     });
 
