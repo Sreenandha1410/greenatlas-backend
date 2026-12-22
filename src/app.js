@@ -103,3 +103,16 @@ connectDB()
     console.error('DB connection failed:', err);
     process.exit(1);
   });
+
+const { mongoose } = require('./config/db'); // only defined when DB_TYPE === 'mongodb'
+
+const shutdown = async (signal) => {
+  console.log(`${signal} received, closing DB connection...`);
+  if (mongoose && mongoose.connection) {
+    await mongoose.connection.close().catch(() => {});
+  }
+  process.exit(0);
+};
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
