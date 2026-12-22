@@ -8,6 +8,11 @@ const {
   PageView,
 } = require('../../models');
 
+const ALLOWED_TREE_FIELDS = [
+  'botanical_name', 'common_name', 'family', 'area',
+  'latitude', 'longitude', 'age', 'notes', 'image_link',
+];
+
 const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const buildSpeciesMap = (speciesList) => {
@@ -17,6 +22,14 @@ const buildSpeciesMap = (speciesList) => {
     if (key && !map.has(key)) map.set(key, s);
   }
   return map;
+};
+
+const findSpeciesByBotanical = async (botanicalName) => {
+  if (typeof botanicalName !== 'string' || !botanicalName.trim()) return null;
+  const parts = botanicalName.trim().split(/\s+/);
+  if (parts.length < 2) return null;
+  const [genus, ...rest] = parts;
+  return Species.findOne({ genus, species: rest.join(' ') }).lean();
 };
 
 const haversineMeters = (lat1, lon1, lat2, lon2) => {
@@ -32,8 +45,8 @@ const haversineMeters = (lat1, lon1, lat2, lon2) => {
 
 const getAll = async ({ search, area, family } = {}) => {
   const filter = {};
-  if (area) filter.area = area;
-  if (family) filter.family = family;
+  if (typeof area === 'string' && area.trim()) filter.area = area.trim();
+  if (typeof family === 'string' && family.trim()) filter.family = family.trim();
 
   const [trees, speciesList, areaList] = await Promise.all([
     Tree.find(filter).lean(),
@@ -72,8 +85,8 @@ const getAll = async ({ search, area, family } = {}) => {
     };
   });
 
-  if (search) {
-    const rx = new RegExp(escapeRegex(search), 'i');
+  if (typeof search === 'string' && search.trim()) {
+    const rx = new RegExp(escapeRegex(search.trim()), 'i');
     results = results.filter(
       (r) =>
         rx.test(r.common_name || '') ||
@@ -89,16 +102,16 @@ const getAll = async ({ search, area, family } = {}) => {
 };
 
 const getById = async (id) => {
-  const t = await Tree.findOne({ tree_id: id }).lean();
+  if (typeof id !== 'string' || !id.trim()) return null;
+  const t = await Tree.findOne({ tree_id: id.trim() }).lean();
   if (!t) return null;
 
-  const [speciesList, areaDoc] = await Promise.all([
-    Species.find().lean(),
+  const [speciesDoc, areaDoc] = await Promise.all([
+    findSpeciesByBotanical(t.botanical_name),
     t.area ? Area.findOne({ area: t.area }).lean() : null,
   ]);
 
-  const speciesMap = buildSpeciesMap(speciesList);
-  const s = speciesMap.get(t.botanical_name) || {};
+  const s = speciesDoc || {};
 
   return {
     ...t,
@@ -136,88 +149,88 @@ const getById = async (id) => {
   };
 };
 
-const create = async (data) => {
-  const {
-    tree_id,
-    botanical_name,
-    common_name,
-    family,
-    area,
-    latitude,
-    longitude,
-    age,
-    notes,
-    image_link,
-  } = data;
-
-  return Tree.create({
-    tree_id,
-    botanical_name,
-    common_name,
-    family,
-    area,
-    latitude,
-    longitude,
-    age,
-    notes,
-    image_link,
-  });
+const create = async (data = {}) => {
+  const doc = { tree_id: data.tree_id };
+  for (const key of ALLOWED_TREE_FIELDS) {
+    if (data[key] !== undefined) doc[key] = data[key];
+  }
+  return Tree.create(doc);
 };
 
-const ALLOWED_TREE_FIELDS = [
-  'botanical_name', 'common_name', 'family', 'area',
-  'latitude', 'longitude', 'age', 'notes', 'image_link',
-];
-
 const update = async (id, data = {}) => {
+  if (typeof id !== 'string' || !id.trim()) return null;
   const updates = {};
   for (const key of ALLOWED_TREE_FIELDS) {
     if (data[key] !== undefined) {
       updates[key] = data[key];
     }
   }
-  if (!Object.keys(updates).length) return Tree.findOne({ tree_id: id });
+  if (!Object.keys(updates).length) return Tree.findOne({ tree_id: id.trim() });
 
   return Tree.findOneAndUpdate(
-    { tree_id: id },
+    { tree_id: id.trim() },
     { $set: updates },
     { returnDocument: 'after', runValidators: true }
   );
 };
 
 const updateLocation = async (id, latitude, longitude) => {
+  if (typeof id !== 'string' || !id.trim()) return null;
   return Tree.findOneAndUpdate(
-    { tree_id: id },
+    { tree_id: id.trim() },
     { $set: { latitude, longitude } },
-    { new: true, projection: { tree_id: 1, latitude: 1, longitude: 1, _id: 0 } }
+    {
+      returnDocument: 'after',
+      runValidators: true,
+      projection: { tree_id: 1, latitude: 1, longitude: 1, _id: 0 },
+    }
   );
 };
 
 const remove = async (id) => {
+  if (typeof id !== 'string' || !id.trim()) return;
+  const cleanId = id.trim();
   await Promise.all([
-    Tree.deleteOne({ tree_id: id }),
-    TreeImage.deleteMany({ tree_id: id }),
-    TreeLocationHistory.deleteMany({ tree_id: id }),
-    TreeBoard.deleteMany({ primary_tree_id: id }),
+    Tree.deleteOne({ tree_id: cleanId }),
+    TreeImage.deleteMany({ tree_id: cleanId }),
+    TreeLocationHistory.deleteMany({ tree_id: cleanId }),
+    TreeBoard.deleteMany({ primary_tree_id: cleanId }),
     TreeBoard.updateMany(
-      { group_tree_ids: id },
-      { $pull: { group_tree_ids: id } }
+      { group_tree_ids: cleanId },
+      { $pull: { group_tree_ids: cleanId } }
     ),
   ]);
 };
 
 const getNearby = async (treeId, radiusMeters = 100) => {
-  const ref = await Tree.findOne({ tree_id: treeId }).lean();
+  if (typeof treeId !== 'string' || !treeId.trim()) return [];
+  const cleanId = treeId.trim();
+  const ref = await Tree.findOne({ tree_id: cleanId }).lean();
   if (!ref || ref.latitude == null || ref.longitude == null) return [];
 
-  const [candidates, images] = await Promise.all([
-    Tree.find({
-      tree_id: { $ne: treeId },
-      latitude: { $ne: null },
-      longitude: { $ne: null },
-    }).lean(),
-    TreeImage.find().sort({ is_primary: -1, created_at: 1, _id: 1 }).lean(),
-  ]);
+  const candidates = await Tree.find({
+    tree_id: { $ne: cleanId },
+    latitude: { $ne: null },
+    longitude: { $ne: null },
+  }).lean();
+
+  const nearby = candidates
+    .map((t) => ({
+      t,
+      distance_m: Math.round(
+        haversineMeters(ref.latitude, ref.longitude, t.latitude, t.longitude)
+      ),
+    }))
+    .filter((x) => x.distance_m < radiusMeters)
+    .sort((a, b) => a.distance_m - b.distance_m)
+    .slice(0, 5);
+
+  if (!nearby.length) return [];
+
+  const nearbyIds = nearby.map((x) => x.t.tree_id);
+  const images = await TreeImage.find({ tree_id: { $in: nearbyIds } })
+    .sort({ is_primary: -1, created_at: 1, _id: 1 })
+    .lean();
 
   const primaryImageMap = new Map();
   for (const img of images) {
@@ -226,21 +239,15 @@ const getNearby = async (treeId, radiusMeters = 100) => {
     }
   }
 
-  return candidates
-    .map((t) => ({
-      tree_id: t.tree_id,
-      common_name: t.common_name,
-      botanical_name: t.botanical_name,
-      family: t.family,
-      area: t.area,
-      image_link: primaryImageMap.get(t.tree_id) || t.image_link,
-      distance_m: Math.round(
-        haversineMeters(ref.latitude, ref.longitude, t.latitude, t.longitude)
-      ),
-    }))
-    .filter((t) => t.distance_m < radiusMeters)
-    .sort((a, b) => a.distance_m - b.distance_m)
-    .slice(0, 5);
+  return nearby.map(({ t, distance_m }) => ({
+    tree_id: t.tree_id,
+    common_name: t.common_name,
+    botanical_name: t.botanical_name,
+    family: t.family,
+    area: t.area,
+    image_link: primaryImageMap.get(t.tree_id) || t.image_link,
+    distance_m,
+  }));
 };
 
 const getStats = async () => {
@@ -306,14 +313,24 @@ const getGallery = async () => {
   return rows;
 };
 
+const sanitizeField = (val, fallback, maxLen = 100) => {
+  if (typeof val !== 'string') return fallback;
+  const trimmed = val.trim();
+  return trimmed ? trimmed.slice(0, maxLen) : fallback;
+};
+
 const recordView = async (data = {}) => {
-  const path = typeof data === 'string' ? data : data.path || '/';
+  const isObj = data && typeof data === 'object';
+  const path = typeof data === 'string'
+    ? sanitizeField(data, '/', 200)
+    : sanitizeField(isObj ? data.path : '/', '/', 200);
+
   await PageView.create({
     path,
-    device_type: data.device_type || 'desktop',
-    browser: data.browser || 'Unknown',
-    os: data.os || 'Unknown',
-    source: data.source || 'web',
+    device_type: sanitizeField(isObj ? data.device_type : null, 'desktop', 30),
+    browser: sanitizeField(isObj ? data.browser : null, 'Unknown', 50),
+    os: sanitizeField(isObj ? data.os : null, 'Unknown', 50),
+    source: sanitizeField(isObj ? data.source : null, 'web', 50),
   });
   return PageView.countDocuments();
 };
