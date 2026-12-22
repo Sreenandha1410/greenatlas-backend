@@ -99,7 +99,7 @@ router.post('/', authMiddleware, async (req, res) => {
     const board = await boardRepo.create(req.body);
     res.status(201).json(board);
   } catch (err) {
-    if (err.code === '23505' || err.code === 'ER_DUP_ENTRY') || err.code === 11000) {
+    if (err.code === '23505' || err.code === 'ER_DUP_ENTRY' || err.code === 11000) {
       return res.status(409).json({ error: 'A board already exists for this tree ID' });
     }
     console.error('POST /boards:', err);
