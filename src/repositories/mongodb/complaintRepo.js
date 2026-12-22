@@ -20,12 +20,12 @@ const getAll = async () => {
   return Complaint.find().sort({ created_at: -1 });
 };
 
-const updateStatus = async (id, { status, admin_notes }) => {
+const updateStatus = async (id, { status, admin_notes } = {}) => {
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
   const doc = await Complaint.findByIdAndUpdate(
     id,
     { $set: { status, admin_notes: admin_notes || null } },
-    { new: true }
+    { returnDocument: 'after', runValidators: true }
   );
   return doc ? doc.toJSON() : null;
 };
