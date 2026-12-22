@@ -30,7 +30,6 @@ const corsOptions = {
     const frontendUrl = process.env.FRONTEND_URL;
     if (
       !origin ||
-      origin.endsWith('.vercel.app') ||
       allowedOrigins.includes(origin) ||
       (frontendUrl && origin === frontendUrl)
     ) {
@@ -41,7 +40,7 @@ const corsOptions = {
   },
   methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
-  credentials: true
+  credentials: true,
 };
 
 app.use(cors(corsOptions));
