@@ -2,8 +2,13 @@ const router      = require('express').Router();
 const QRCode      = require('qrcode');
 const { Parser }  = require('json2csv');
 const PDFDocument = require('pdfkit');
-const { treeRepo }      = require('../repositories');
-const authMiddleware     = require('../middleware/auth');
+const {
+  treeRepo,
+  imageRepo,
+  locationHistoryRepo,
+  exportRepo,
+} = require('../repositories');
+const authMiddleware         = require('../middleware/auth');
 const { cloudinary, upload } = require('../config/cloudinary');
 
 // GET /api/trees
@@ -26,6 +31,7 @@ router.get('/stats', async (req, res) => {
     res.status(500).json({ error: 'Failed to get stats' });
   }
 });
+
 // GET /api/trees/stats/detailed
 router.get('/stats/detailed', async (req, res) => {
   try {
@@ -83,14 +89,11 @@ router.get('/export/pdf', authMiddleware, async (req, res) => {
 });
 
 // GET /api/trees/export/table/:table — Export any database table as CSV or JSON (Admin only)
-// GET /api/trees/export/table/:table — Export any database table as CSV or JSON (Admin only)
-// GET /api/trees/export/table/:table — Export any database table as CSV or JSON (Admin only)
 router.get('/export/table/:table', authMiddleware, async (req, res) => {
   try {
     const tableName = (req.params.table || '').toLowerCase().trim();
     const format = (req.query.format || 'csv').toLowerCase().trim();
 
-    // Whitelist allowed tables to prevent SQL injection
     const ALLOWED_TABLES = [
       'trees',
       'species',
@@ -104,25 +107,27 @@ router.get('/export/table/:table', authMiddleware, async (req, res) => {
     ];
 
     if (!ALLOWED_TABLES.includes(tableName)) {
-      return res.status(400).json({ 
-        error: `Invalid table name. Allowed tables: ${ALLOWED_TABLES.join(', ')}` 
+      return res.status(400).json({
+        error: `Invalid table name. Allowed tables: ${ALLOWED_TABLES.join(', ')}`
       });
     }
 
-    const { getPool } = require('../config/db');
-    const pool = getPool();
-    const isPg = process.env.DB_TYPE !== 'mysql';
-
-    // Query all columns directly without assuming column names
-    const query = `SELECT * FROM ${tableName}`;
     let rows = [];
-
-    if (isPg) {
-      const result = await pool.query(query);
-      rows = result.rows || [];
+    if (process.env.DB_TYPE === 'mongodb') {
+      rows = await exportRepo.exportTableRows(tableName);
     } else {
-      const [resultRows] = await pool.query(query);
-      rows = Array.isArray(resultRows) ? resultRows : [];
+      const { getPool } = require('../config/db');
+      const pool = getPool();
+      const isPg = process.env.DB_TYPE !== 'mysql';
+      const query = `SELECT * FROM ${tableName}`;
+
+      if (isPg) {
+        const result = await pool.query(query);
+        rows = result.rows || [];
+      } else {
+        const [resultRows] = await pool.query(query);
+        rows = Array.isArray(resultRows) ? resultRows : [];
+      }
     }
 
     // Sanitize sensitive credentials if exporting users table
@@ -138,14 +143,12 @@ router.get('/export/table/:table', authMiddleware, async (req, res) => {
     const timestamp = new Date().toISOString().slice(0, 10);
     const filename = `green_atlas_${tableName}_${timestamp}`;
 
-    // Format: JSON
     if (format === 'json') {
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}.json"`);
       return res.send(JSON.stringify(rows, null, 2));
     }
 
-    // Format: CSV
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}.csv"`);
 
@@ -173,6 +176,7 @@ router.get('/gallery', async (req, res) => {
     res.status(500).json({ error: 'Failed to get gallery' });
   }
 });
+
 // GET /api/trees/views
 router.get('/views', async (req, res) => {
   try {
@@ -182,6 +186,7 @@ router.get('/views', async (req, res) => {
     res.status(500).json({ error: 'Failed to get views' });
   }
 });
+
 // POST /api/trees/views
 router.post('/views', async (req, res) => {
   try {
@@ -220,9 +225,13 @@ router.get('/:id/qr', async (req, res) => {
 
 router.get('/:id/images', async (req, res) => {
   try {
+    if (process.env.DB_TYPE === 'mongodb') {
+      return res.json(await imageRepo.getByTreeId(req.params.id));
+    }
+
     const pool = require('../config/db').getPool();
     const isPg = process.env.DB_TYPE !== 'mysql';
-    const query = isPg 
+    const query = isPg
       ? 'SELECT * FROM tree_images WHERE tree_id=$1 ORDER BY is_primary DESC, id ASC'
       : 'SELECT * FROM tree_images WHERE tree_id=? ORDER BY is_primary DESC, id ASC';
     const result = await pool.query(query, [req.params.id]);
@@ -235,8 +244,14 @@ router.get('/:id/images', async (req, res) => {
 
 router.post('/:id/images', authMiddleware, async (req, res) => {
   try {
-    const pool = require('../config/db').getPool();
     const { image_url, caption, is_primary } = req.body;
+
+    if (process.env.DB_TYPE === 'mongodb') {
+      const created = await imageRepo.create(req.params.id, { image_url, caption, is_primary });
+      return res.status(201).json(created);
+    }
+
+    const pool = require('../config/db').getPool();
     const isPg = process.env.DB_TYPE !== 'mysql';
 
     if (isPg) {
@@ -261,6 +276,11 @@ router.post('/:id/images', authMiddleware, async (req, res) => {
 
 router.delete('/:id/images/:imgId', authMiddleware, async (req, res) => {
   try {
+    if (process.env.DB_TYPE === 'mongodb') {
+      await imageRepo.remove(req.params.imgId, req.params.id);
+      return res.json({ success: true });
+    }
+
     const pool = require('../config/db').getPool();
     const isPg = process.env.DB_TYPE !== 'mysql';
     const query = isPg
@@ -302,12 +322,6 @@ router.post('/upload', authMiddleware, upload.single('image'), async (req, res) 
   }
 });
 
-
-// Add these routes to backend/src/routes/trees.js.
-// Keep existing imports: express router, Parser, treeRepo, authMiddleware.
-// Remove the old PATCH /:id/location handler and paste this block BEFORE
-// router.get('/:id', ...). This uses a transaction for update + history.
-
 const actorLabel = req => {
   const u = req.user || {};
   return String(u.email || u.username || u.name || u.id || u.user_id || 'admin').slice(0, 255);
@@ -318,12 +332,17 @@ const validLatLng = (lat, lng) =>
   lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 
 // Recent events across all trees.
-// Recent events across all trees.
 router.get('/location-history/recent', authMiddleware, async (req, res) => {
   try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+
+    if (process.env.DB_TYPE === 'mongodb') {
+      const updates = await locationHistoryRepo.getRecent(limit);
+      return res.json({ updates });
+    }
+
     const pool = require('../config/db').getPool();
     const isPg = process.env.DB_TYPE !== 'mysql';
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
 
     const query = isPg
       ? `SELECT h.*, t.common_name, t.botanical_name, t.area
@@ -347,17 +366,23 @@ router.get('/location-history/recent', authMiddleware, async (req, res) => {
 // Export the complete audit log as CSV.
 router.get('/location-history/export/csv', authMiddleware, async (req, res) => {
   try {
-    const pool = require('../config/db').getPool();
-    const isPg = process.env.DB_TYPE !== 'mysql';
+    let rows;
+    if (process.env.DB_TYPE === 'mongodb') {
+      rows = await locationHistoryRepo.getExportRows();
+    } else {
+      const pool = require('../config/db').getPool();
+      const isPg = process.env.DB_TYPE !== 'mysql';
 
-    const result = await pool.query(
-      `SELECT h.id, h.tree_id, t.common_name, t.area, h.action,
-              h.old_latitude, h.old_longitude, h.new_latitude, h.new_longitude,
-              h.changed_by, h.reason, h.undo_of_id, h.reversed_by_id, h.created_at
-       FROM tree_location_history h LEFT JOIN trees t ON t.tree_id=h.tree_id
-       ORDER BY h.created_at DESC, h.id DESC`
-    );
-    const rows = isPg ? result.rows : result[0];
+      const result = await pool.query(
+        `SELECT h.id, h.tree_id, t.common_name, t.area, h.action,
+                h.old_latitude, h.old_longitude, h.new_latitude, h.new_longitude,
+                h.changed_by, h.reason, h.undo_of_id, h.reversed_by_id, h.created_at
+         FROM tree_location_history h LEFT JOIN trees t ON t.tree_id=h.tree_id
+         ORDER BY h.created_at DESC, h.id DESC`
+      );
+      rows = isPg ? result.rows : result[0];
+    }
+
     const fields = ['id','tree_id','common_name','area','action','old_latitude',
       'old_longitude','new_latitude','new_longitude','changed_by','reason',
       'undo_of_id','reversed_by_id','created_at'];
@@ -373,10 +398,16 @@ router.get('/location-history/export/csv', authMiddleware, async (req, res) => {
 // History for one tree.
 router.get('/:id/location-history', authMiddleware, async (req, res) => {
   try {
-    const pool = require('../config/db').getPool();
-    const isPg = process.env.DB_TYPE !== 'mysql';
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+
+    if (process.env.DB_TYPE === 'mongodb') {
+      const history = await locationHistoryRepo.getByTreeId(req.params.id, limit, offset);
+      return res.json({ history, limit, offset });
+    }
+
+    const pool = require('../config/db').getPool();
+    const isPg = process.env.DB_TYPE !== 'mysql';
 
     const query = isPg
       ? `SELECT * FROM tree_location_history WHERE tree_id=$1
@@ -393,19 +424,35 @@ router.get('/:id/location-history', authMiddleware, async (req, res) => {
   }
 });
 
-// Replace the existing PATCH handler with this atomic update + audit insert.
 // PATCH /:id/location — atomic update + audit insert
 router.patch('/:id/location', authMiddleware, async (req, res) => {
+  const { latitude, longitude, reason } = req.body || {};
+  if (!validLatLng(latitude, longitude)) {
+    return res.status(400).json({ error: 'Invalid latitude or longitude.' });
+  }
+
+  if (process.env.DB_TYPE === 'mongodb') {
+    try {
+      const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) || null : null;
+      const result = await locationHistoryRepo.updateTreeLocationAtomic(
+        req.params.id,
+        latitude,
+        longitude,
+        actorLabel(req),
+        cleanReason
+      );
+      return res.status(result.status).json(result.body);
+    } catch (e) {
+      console.error('Location update failed:', e);
+      return res.status(500).json({ error: 'Failed to update tree location.' });
+    }
+  }
+
   const isPg = process.env.DB_TYPE !== 'mysql';
   const pool = require('../config/db').getPool();
   const conn = isPg ? await pool.connect() : await pool.getConnection();
 
   try {
-    const { latitude, longitude, reason } = req.body || {};
-    if (!validLatLng(latitude, longitude)) {
-      return res.status(400).json({ error: 'Invalid latitude or longitude.' });
-    }
-
     if (isPg) {
       await conn.query('BEGIN');
       const before = await conn.query(
@@ -440,9 +487,7 @@ router.patch('/:id/location', authMiddleware, async (req, res) => {
       );
       await conn.query('COMMIT');
       return res.json({ success: true, tree: updated.rows[0], history: logged.rows[0] });
-
     } else {
-      // MySQL Transaction
       await conn.beginTransaction();
       const [beforeRows] = await conn.query(
         'SELECT tree_id, latitude, longitude FROM trees WHERE tree_id=? FOR UPDATE',
@@ -493,6 +538,19 @@ router.patch('/:id/location', authMiddleware, async (req, res) => {
 
 // POST /:id/location/undo
 router.post('/:id/location/undo', authMiddleware, async (req, res) => {
+  if (process.env.DB_TYPE === 'mongodb') {
+    try {
+      const result = await locationHistoryRepo.undoTreeLocationAtomic(
+        req.params.id,
+        actorLabel(req)
+      );
+      return res.status(result.status).json(result.body);
+    } catch (e) {
+      console.error('Location undo failed:', e);
+      return res.status(500).json({ error: 'Failed to undo tree location.' });
+    }
+  }
+
   const isPg = process.env.DB_TYPE !== 'mysql';
   const pool = require('../config/db').getPool();
   const conn = isPg ? await pool.connect() : await pool.getConnection();
@@ -542,9 +600,7 @@ router.post('/:id/location/undo', authMiddleware, async (req, res) => {
       await conn.query('UPDATE tree_location_history SET reversed_by_id=$1 WHERE id=$2', [undo.rows[0].id, event.id]);
       await conn.query('COMMIT');
       return res.json({ success: true, tree: updated.rows[0], undone: event, history: undo.rows[0] });
-
     } else {
-      // MySQL Transaction
       await conn.beginTransaction();
       const [treeRows] = await conn.query('SELECT tree_id, latitude, longitude FROM trees WHERE tree_id=? FOR UPDATE', [req.params.id]);
       if (!treeRows.length) {
@@ -601,7 +657,6 @@ router.post('/:id/location/undo', authMiddleware, async (req, res) => {
   }
 });
 
-
 // GET /api/trees/:id
 router.get('/:id', async (req, res) => {
   try {
@@ -620,6 +675,9 @@ router.post('/', authMiddleware, async (req, res) => {
     const tree = await treeRepo.create(req.body);
     res.status(201).json(tree);
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({ error: 'Tree ID already exists' });
+    }
     console.error(err);
     res.status(500).json({ error: 'Internal server error' });
   }
