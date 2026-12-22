@@ -28,6 +28,9 @@ router.post('/', authMiddleware, async (req, res) => {
     const s = await speciesRepo.create(req.body);
     res.status(201).json(s);
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({ error: 'Species ID already exists' });
+    }
     console.error('Failed to create species:', err);
     res.status(500).json({ error: 'Failed to create species' });
   }
@@ -36,6 +39,7 @@ router.post('/', authMiddleware, async (req, res) => {
 router.put('/:id', authMiddleware, async (req, res) => {
   try {
     const s = await speciesRepo.update(req.params.id, req.body);
+    if (!s) return res.status(404).json({ error: 'Species not found' });
     res.json(s);
   } catch (err) {
     console.error('Species update error:', err);
