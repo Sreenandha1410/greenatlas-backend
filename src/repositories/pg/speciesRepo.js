@@ -26,9 +26,42 @@ const getBySpecies = async (speciesName) => {
 };
 
 const getById = async (id) => {
-  const { rows } = await getPool().query(
-    'SELECT * FROM species WHERE species_id = $1', [id]
-  );
+  const { rows } = await getPool().query(`
+    SELECT
+      species_id,
+      common_name,
+      tamil_name,
+      kingdom,
+      division,
+      class,
+      order_name,
+      family,
+      genus,
+      species,
+      origin,
+      name_breakdown,
+      general_description,
+      avg_height,
+      lifespan,
+      growth_rate,
+      flowering_season,
+      fruiting_season,
+      native_exotic,
+      pollination_method,
+      wildlife_supported,
+      ecological_importance,
+      medicinal_uses,
+      economic_uses,
+      environmental_benefits,
+      cultural_significance,
+      interesting_facts,
+      conservation_status,
+      image_url,
+      flora_type
+    FROM species
+    WHERE species_id = $1
+  `, [id]);
+
   return rows[0] || null;
 };
 
