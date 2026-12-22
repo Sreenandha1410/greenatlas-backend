@@ -34,7 +34,7 @@ const getById = async (id) => {
       kingdom,
       division,
       class,
-      order_name,
+      "order",
       family,
       genus,
       species,
