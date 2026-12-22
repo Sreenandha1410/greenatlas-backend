@@ -163,7 +163,7 @@ router.get('/export/table/:table', authMiddleware, async (req, res) => {
     return res.send(csv);
   } catch (err) {
     console.error('Table export error:', err);
-    return res.status(500).json({ error: err.message || 'Failed to export table data' });
+    return res.status(500).json({ error: 'Failed to export table data' });
   }
 });
 
@@ -318,7 +318,7 @@ router.post('/upload', authMiddleware, upload.single('image'), async (req, res) 
     res.json({ url: result.secure_url });
   } catch (err) {
     console.error('Upload handler error:', err);
-    res.status(500).json({ error: err.message || 'Image upload failed' });
+    res.status(500).json({ error: 'Image upload failed' });
   }
 });
 
