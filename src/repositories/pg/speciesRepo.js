@@ -20,8 +20,10 @@ const getAll = async () => {
 
 const getBySpecies = async (speciesName) => {
   const { rows } = await getPool().query(
-    'SELECT * FROM species WHERE species = $1', [speciesName]
-  );
+  `INSERT INTO species (${cols}) VALUES (${placeholders})
+   RETURNING species_id, common_name, genus, species, family, flora_type, native_exotic, image_url`,
+  vals
+);
   return rows[0] || null;
 };
 
