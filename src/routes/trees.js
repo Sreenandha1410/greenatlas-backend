@@ -188,7 +188,17 @@ router.get('/views', async (req, res) => {
 });
 
 // POST /api/trees/views
-router.post('/views', async (req, res) => {
+const rateLimit = require('express-rate-limit');
+
+const viewsLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many view events.' },
+});
+
+router.post('/views', viewsLimiter, async (req, res) => {
   try {
     const count = await treeRepo.recordView(req.body);
     res.json({ count });
