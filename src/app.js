@@ -1,4 +1,10 @@
 require('dotenv').config();
+
+if (!process.env.JWT_SECRET) {
+  console.error('FATAL: JWT_SECRET is not defined in environment variables.');
+  process.exit(1);
+}
+
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -15,14 +21,14 @@ app.set('trust proxy', 1);
 
 // Security HTTP headers
 app.use(helmet({
-  crossOriginResourcePolicy: { policy: "cross-origin" }
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 
 const allowedOrigins = [
   'https://sonagreenatlas.in',
   'https://www.sonagreenatlas.in',
   'https://sona-greenatlas.vercel.app',
-  'http://localhost:5173'
+  'http://localhost:5173',
 ];
 
 const corsOptions = {
@@ -47,34 +53,40 @@ app.use(cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-// Health check (Exempt from rate limiting for monitoring tools & uptime checks)
+// Health check (exempt from rate limiting for uptime monitors)
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'OK',
-    message: 'Green Atlas backend is running'
+    message: 'Green Atlas backend is running',
   });
 });
 
-// Global API Rate Limiting: 300 requests per 15 minutes per IP
+// Global API rate limit: 300 requests per 15 minutes per IP
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many requests from this IP, please try again later.' }
+  message: { error: 'Too many requests from this IP, please try again later.' },
 });
 app.use('/api', globalLimiter);
 
 // Routes
-app.use('/api/trees',   require('./routes/trees'));
+app.use('/api/trees', require('./routes/trees'));
 app.use('/api/species', require('./routes/species'));
-app.use('/api/areas',   require('./routes/areas'));
-app.use('/api/auth',    require('./routes/auth'));
+app.use('/api/areas', require('./routes/areas'));
+app.use('/api/auth', require('./routes/auth'));
 app.use('/api/complaints', require('./routes/complaints'));
 app.use('/api/boards', require('./routes/boards'));
 
 // Centralized error handler
 app.use((err, req, res, next) => {
+  if (err && err.message === 'Not allowed by CORS') {
+    return res.status(403).json({ error: 'CORS origin denied' });
+  }
+  if (err && err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).json({ error: 'File too large (max 5 MB)' });
+  }
   console.error('Unhandled error:', err);
   res.status(500).json({ error: 'Internal server error' });
 });
@@ -87,7 +99,7 @@ connectDB()
       console.log(`Server running on port ${PORT}`);
     });
   })
-  .catch(err => {
+  .catch((err) => {
     console.error('DB connection failed:', err);
     process.exit(1);
   });
