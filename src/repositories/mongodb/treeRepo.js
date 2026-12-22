@@ -164,35 +164,24 @@ const create = async (data) => {
   });
 };
 
-const update = async (id, data) => {
-  const {
-    botanical_name,
-    common_name,
-    family,
-    area,
-    latitude,
-    longitude,
-    age,
-    notes,
-    image_link,
-  } = data;
+const ALLOWED_TREE_FIELDS = [
+  'botanical_name', 'common_name', 'family', 'area',
+  'latitude', 'longitude', 'age', 'notes', 'image_link',
+];
+
+const update = async (id, data = {}) => {
+  const updates = {};
+  for (const key of ALLOWED_TREE_FIELDS) {
+    if (data[key] !== undefined) {
+      updates[key] = data[key];
+    }
+  }
+  if (!Object.keys(updates).length) return Tree.findOne({ tree_id: id });
 
   return Tree.findOneAndUpdate(
     { tree_id: id },
-    {
-      $set: {
-        botanical_name,
-        common_name,
-        family,
-        area,
-        latitude,
-        longitude,
-        age,
-        notes,
-        image_link,
-      },
-    },
-    { new: true }
+    { $set: updates },
+    { returnDocument: 'after', runValidators: true }
   );
 };
 
