@@ -199,6 +199,10 @@ const remove = async (id) => {
     TreeImage.deleteMany({ tree_id: id }),
     TreeLocationHistory.deleteMany({ tree_id: id }),
     TreeBoard.deleteMany({ primary_tree_id: id }),
+    TreeBoard.updateMany(
+      { group_tree_ids: id },
+      { $pull: { group_tree_ids: id } }
+    ),
   ]);
 };
 
