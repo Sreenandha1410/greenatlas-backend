@@ -5,38 +5,36 @@ const rateLimit = require('express-rate-limit');
 const { userRepo } = require('../repositories');
 const authMiddleware = require('../middleware/auth');
 
-// In src/routes/auth.js
-const { username, password } = req.body;
-if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
-  return res.status(400).json({ error: 'Username and password required' });
-}
-
-// In src/repositories/mongodb/treeRepo.js
-if (typeof area === 'string' && area.trim()) filter.area = area.trim();
-if (typeof family === 'string' && family.trim()) filter.family = family.trim();
-
-// In src/repositories/mongodb/boardRepo.js
-if (typeof status === 'string' && status.trim()) filter.status = status.trim();
-if (typeof type === 'string' && type.trim()) filter.board_type = type.trim();
-
-// Strict rate limit on login attempts
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // 5 failed attempts allowed
+  max: 5,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many login attempts. Please try again after 15 minutes.' }
+  message: { error: 'Too many login attempts. Please try again after 15 minutes.' },
+});
+
+const passwordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password change attempts. Please try again later.' },
 });
 
 // POST /api/auth/login
 router.post('/login', loginLimiter, async (req, res) => {
-  const { username, password } = req.body;
-  if (!username || !password) {
+  const { username, password } = req.body || {};
+  if (
+    typeof username !== 'string' ||
+    typeof password !== 'string' ||
+    !username.trim() ||
+    !password
+  ) {
     return res.status(400).json({ error: 'Username and password required' });
   }
 
   try {
-    const user = await userRepo.findByUsername(username);
+    const user = await userRepo.findByUsername(username.trim());
     if (!user) return res.status(401).json({ error: 'Invalid credentials' });
 
     const match = await bcrypt.compare(password, user.password_hash);
@@ -55,9 +53,14 @@ router.post('/login', loginLimiter, async (req, res) => {
 });
 
 // PUT /api/auth/change-password
-router.put('/change-password', authMiddleware, async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
-  if (!currentPassword || !newPassword || newPassword.length < 6) {
+router.put('/change-password', authMiddleware, passwordLimiter, async (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (
+    typeof currentPassword !== 'string' ||
+    typeof newPassword !== 'string' ||
+    !currentPassword ||
+    newPassword.length < 6
+  ) {
     return res.status(400).json({ error: 'Password must be at least 6 characters' });
   }
 
