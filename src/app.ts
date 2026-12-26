@@ -57,9 +57,22 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 app.get('/health', (_req: Request, res: Response) => {
+  const dbType = process.env.DB_TYPE || 'pg';
+  const dbConnected =
+    dbType === 'mongodb'
+      ? Boolean(mongoose && mongoose.connection && mongoose.connection.readyState === 1)
+      : true;
+
   res.status(200).json({
     status: 'OK',
     message: 'Green Atlas backend is running',
+    database: {
+      type: dbType,
+      connected: dbConnected,
+      name: dbType === 'mongodb' ? mongoose?.connection?.name || null : null,
+    },
+    environment: process.env.NODE_ENV || 'development',
+    uptime_seconds: Math.round(process.uptime()),
   });
 });
 
