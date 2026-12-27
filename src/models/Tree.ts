@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
-export interface ITree extends Document {
+export interface ITree extends Document<string> {
   _id: string; tree_id: string; botanical_name: string | null; common_name: string | null;
   family: string | null; area: string | null; latitude: number | null; longitude: number | null;
   age: string | null; timestamp: string | null; notes: string | null; image_link: string | null; created_at: Date;
