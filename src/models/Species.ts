@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
-export interface ISpecies extends Document {
+export interface ISpecies extends Document<string> {
   _id: string; species_id: string; common_name: string | null; tamil_name: string | null;
   kingdom: string | null; division: string | null; class: string | null; order: string | null;
   family: string | null; genus: string | null; species: string | null; origin: string | null;
