@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
-export interface IArea extends Document {
+export interface IArea extends Document<string> {
   _id: string; area: string; area_code: string; image_url: string | null;
   description: string | null; navigation_notes: string | null; created_at: Date;
 }
